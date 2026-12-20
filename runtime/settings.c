@@ -84,6 +84,7 @@ Settings g_settings = {
     .stereo_depth = 50,
     .stereo_conv = 50,
     .stereo_auto = true,
+    .stereo_solid = true,
     .reflex = 1,  // (SMRPG: NVIDIA Reflex on, as NVIDIA's checklist asks; only with Streamline, vulkan/vk_sl.cpp)
     .lsfg_flow = 75,  // (SMRPG: Lossless Scaling's default; lsfg_perf, quality mode on PC)
     .livesplit_host = "localhost:16834",
@@ -292,7 +293,7 @@ void settings_reset_video(void) {
     s->lsfg = d->lsfg, s->lsfg_flow = d->lsfg_flow, s->lsfg_perf = d->lsfg_perf;
     s->reflex = d->reflex;
     s->stereo_mode = d->stereo_mode, s->stereo_depth = d->stereo_depth, s->stereo_conv = d->stereo_conv;
-    s->stereo_auto = d->stereo_auto, s->stereo_swap = d->stereo_swap;
+    s->stereo_auto = d->stereo_auto, s->stereo_swap = d->stereo_swap, s->stereo_solid = d->stereo_solid;
 }
 void settings_reset_audio(void) {
     const Settings *d = &g_settings_defaults;
@@ -396,6 +397,7 @@ static void settings_load_file(void) {
         else if (!strcmp(key, "stereo_conv")) { int n = atoi(val); g_settings.stereo_conv = n < 0 ? 0 : n > 100 ? 100 : n; }
         else if (!strcmp(key, "stereo_auto")) g_settings.stereo_auto = atoi(val) != 0;
         else if (!strcmp(key, "stereo_swap")) g_settings.stereo_swap = atoi(val) != 0;
+        else if (!strcmp(key, "stereo_solid")) g_settings.stereo_solid = atoi(val) != 0;
         else if (!strcmp(key, "lsfg")) { int n = atoi(val); g_settings.lsfg = n >= 2 && n <= 4 ? n : 0; }
         else if (!strcmp(key, "lsfg_flow")) { int n = atoi(val); g_settings.lsfg_flow = n < 25 ? 25 : n > 100 ? 100 : n; }
         else if (!strcmp(key, "lsfg_perf")) g_settings.lsfg_perf = atoi(val) != 0;
@@ -548,6 +550,7 @@ void settings_save(void) {
     fprintf(f, "stereo_conv = %d\n", g_settings.stereo_conv);
     fprintf(f, "stereo_auto = %d\n", g_settings.stereo_auto ? 1 : 0);
     fprintf(f, "stereo_swap = %d\n", g_settings.stereo_swap ? 1 : 0);
+    fprintf(f, "stereo_solid = %d\n", g_settings.stereo_solid ? 1 : 0);
     fprintf(f, "lsfg = %d\n", g_settings.lsfg);
     fprintf(f, "lsfg_flow = %d\n", g_settings.lsfg_flow);
     fprintf(f, "lsfg_perf = %d\n", g_settings.lsfg_perf ? 1 : 0);

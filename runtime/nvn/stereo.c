@@ -60,6 +60,15 @@ int stereo_eye(void) { return S.eye; }
 void stereo_set_eye(int eye) { S.eye = eye; }
 bool stereo_swapped(void) { return S.swap; }
 float stereo_convergence(void) { return S.conv; }
+void stereo_state(float o[STEREO_STATE_N]) {
+    const double v[STEREO_STATE_N] = {S.mode, S.sep * 100.0, S.conv, S.zoom * 100.0, S.target, S.spread, S.hold, S.cam_ok,
+                                      S.cam_pos[0], S.cam_pos[1], S.cam_pos[2], S.cam_fwd[0], S.cam_fwd[1], S.cam_fwd[2]};
+    for (int i = 0; i < STEREO_STATE_N; i++) o[i] = (float)v[i];
+}
+void stereo_state_text(const float s[STEREO_STATE_N], char *out, size_t size) {
+    snprintf(out, size, "mode %.0f sep %.3f%% conv %.3f zoom %.3f%% target %.3f spread %.2f%s; camera%s %.3f %.3f %.3f looking %.4f %.4f %.4f",
+             s[0], s[1], s[2], s[3], s[4], s[5], s[6] != 0 ? " HOLD" : "", s[7] != 0 ? "" : " (none this frame)", s[8], s[9], s[10], s[11], s[12], s[13]);
+}
 uint64_t stereo_depth_tag(void) { return S.frame; }
 bool stereo_camera_noted(void) { return S.cam_ok; }
 
@@ -255,11 +264,20 @@ static bool classify(const float *p, float aspect, StereoHit *h) {
     return false;
 }
 
-int stereo_scan(const float *p, uint32_t size, float aspect, StereoHit *out, int max) {
+// What the shader does not read is whatever the memory held before: the game fills in only what its shader uses. Old
+// camera matrices lie there, and three columns of one followed by an object's ambient light (which is read) passed for a
+// camera: the eye's shear made that light negative, and a palm tree's leaves were black for a frame, in one eye.
+static bool vec4s_read(const uint32_t *read, uint32_t off) {
+    for (uint32_t v = off / 16; v < off / 16 + 4; v++)
+        if (v < 256 && !(read[v / 32] & (1u << (v % 32)))) return false;
+    return true;
+}
+
+int stereo_scan(const float *p, uint32_t size, float aspect, const uint32_t *read, StereoHit *out, int max) {
     int n = 0;
     for (uint32_t off = 0; off + 64 <= size && n < max;) {
         StereoHit h = {.off = (uint16_t)off};
-        if (off <= 0xFFFF && classify((const float *)((const uint8_t *)p + off), aspect, &h)) {
+        if (off <= 0xFFFF && vec4s_read(read, off) && classify((const float *)((const uint8_t *)p + off), aspect, &h)) {
             out[n++] = h;
             off += 64;
         } else {
@@ -275,6 +293,11 @@ void stereo_learn(StereoLearn *l, const StereoHit *hits, int n) {
         while (j < l->n && l->h[j].off != hits[i].off) j++;
         if (j < l->n) { l->h[j] = hits[i]; continue; }
         if (l->n < STEREO_MAX_HITS) l->h[l->n++] = hits[i];
+    }
+    l->sig = 0;
+    for (int i = 0; i < l->n; i++) {
+        uint32_t v = (uint32_t)l->h[i].off << 8 | (uint32_t)l->h[i].kind << 4 | l->h[i].layout;
+        l->sig = (l->sig ^ v) * 0x9E3779B1u + 1;
     }
     if (l->scans < 255) l->scans++;
 }

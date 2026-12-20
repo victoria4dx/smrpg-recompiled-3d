@@ -90,6 +90,7 @@ typedef struct {
     int stereo_conv;     // (SMRPG) convergence, 0..100: how far away the screen's plane is (auto off)
     bool stereo_auto;    // (SMRPG) auto-convergence: the screen's plane follows the scene's depth
     bool stereo_swap;    // (SMRPG) left and right eye swapped
+    bool stereo_solid;   // (SMRPG) in 3D the battle's HP and FP boxes have a solid background (vulkan/exec.c)
     int reflex;          // (SMRPG) NVIDIA Reflex low latency (vulkan/vk_sl.cpp): 0 off, 1 on, 2 on + boost
     int lsfg;            // (SMRPG) Lossless Scaling frame generation (vulkan/vk_lsfg.c): 0 off, 2, 3 or 4 (multiplier)
     int lsfg_flow;       // (SMRPG) its "flow scale", in %: 25 .. 100

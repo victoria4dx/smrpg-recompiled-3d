@@ -35,6 +35,10 @@ void stereo_eye_params(int eye, float *k, float *c);
 // true: 3D was turned off just now (the caller drops the right eye's images)
 bool stereo_frame_end(double dt);
 bool stereo_swapped(void);       // (the present: left and right exchanged)
+// (diagnostics, vulkan/vk_flicker.c) the camera and what the eyes use in the frame being drawn, and the same as text
+#define STEREO_STATE_N 14
+void stereo_state(float out[STEREO_STATE_N]);
+void stereo_state_text(const float s[STEREO_STATE_N], char *out, size_t size);
 float stereo_convergence(void);  // (the menu, the log) the convergence in use, in the game's world units
 
 // ---- camera matrices in a uniform buffer
@@ -44,9 +48,12 @@ typedef struct { uint16_t off; uint8_t kind, layout; } StereoHit;
 #define STEREO_MAX_HITS 8
 // What a program's uniform buffer was found to hold (exec.c keeps one per program, stage and buffer): the offsets are
 // fixed by the shader, so after a few scans only these are looked at (and still checked at every draw)
-typedef struct { uint8_t n, scans; uint16_t uses; StereoHit h[STEREO_MAX_HITS]; } StereoLearn;
-// The camera matrices in size bytes at p (16-byte steps). aspect: the render target's width / height.
-int stereo_scan(const float *p, uint32_t size, float aspect, StereoHit *out, int max);
+// sig: a hash of h (0: none), so that a patched copy is shared only by what looks at the same places
+typedef struct { uint8_t n, scans; uint16_t uses; uint32_t sig; StereoHit h[STEREO_MAX_HITS]; } StereoLearn;
+// The camera matrices in size bytes at p (16-byte steps). aspect: the render target's width / height. read: the vec4s
+// the shader reads, one bit each - a matrix is one only where all four of its vec4s are read. (At a constant offset:
+// what is indexed with a register is a list, the lights of an object, not a camera.)
+int stereo_scan(const float *p, uint32_t size, float aspect, const uint32_t *read, StereoHit *out, int max);
 // The eye's version of the matrix src (16 floats, which h says is one) into dst. false, dst untouched: it is not a
 // camera matrix now. mirror_only: only if it is the camera of a water surface's reflection (the game's, mirrored).
 bool stereo_patch(float *dst, const float *src, const StereoHit *h, float aspect, bool mirror_only, float k, float c);

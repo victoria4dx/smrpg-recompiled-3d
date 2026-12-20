@@ -25,6 +25,7 @@
 #include "../shader_prep.h"
 #include "../stereo.h"
 #include "vk_leia.h"
+#include "vk_flicker.h"
 #include <pthread.h>
 
 VkG g_vk;
@@ -1397,6 +1398,7 @@ void vk_frame_end(const char *shot_path) {
     VkCommandBuffer cb = vk_cmd();
     rec_CmdEndRendering(cb);
     burst_capture(cb);
+    vk_flicker_frame(cb, win_image(), g_vk.sc_extent);  // (diagnostics, LARECOMP_FLICKER=1)
     VkSpan shot = {0};
     if (shot_path) save_window_image(cb, &shot);
     if (g_vk.hdr_active) {  // (SMRPG) the SDR window to HDR10 (PQ) in the swapchain image: exec.c vk_hdr_encode
@@ -1699,6 +1701,7 @@ void backend_present_now(NvnTexture *t, uint64_t frame) {
         float pv[8] = {renderer_origin_lower_left() ? 1.0f : 0.0f, 0, 0, 0, crop[0], crop[1], crop[2], crop[3]};
         memcpy(g_shot_crop, crop, sizeof crop);
         bool st3d = stereo_on();
+        vk_flicker_eyes(b, st3d ? vk_stereo_other(t) : NULL, crop, pv[0] != 0);
         if (st3d) {  // (SMRPG: both eyes, and the menu)
             stereo_present(cb, t, b, (float)vx, (float)vy, (float)vw, (float)vh, pv);
             cb = vk_cmd();  // (LeiaSR submits in between: the frame goes on in another command buffer)
@@ -1751,6 +1754,7 @@ void backend_present_now(NvnTexture *t, uint64_t frame) {
                     else if (!strcmp(key, "stereo_auto")) g_settings.stereo_auto = val != 0;
                     else if (!strcmp(key, "jump_with_talk")) g_settings.jump_with_talk = val != 0;
                     else if (!strcmp(key, "stereo_swap")) g_settings.stereo_swap = val != 0;
+                    else if (!strcmp(key, "stereo_solid")) g_settings.stereo_solid = val != 0;
                     else if (!strcmp(key, "show_fps")) g_settings.show_fps = val != 0;
                     else if (!strcmp(key, "true_black")) g_settings.true_black = val != 0;
                     else if (!strcmp(key, "movie_fit")) g_settings.movie_fit = val != 0;

@@ -1409,6 +1409,12 @@
  "screen, what is farther goes in. Higher moves the screen's depth further away.",
  "La distancia desde la cámara que queda a la profundidad de la pantalla: lo que está más cerca sale de la pantalla "
  "y lo que está más lejos va hacia dentro. Más alto aleja la profundidad de la pantalla."},
+{"Solid battle boxes",
+ "Cuadros de combate opacos"},
+{"The boxes with the characters' HP and the FP in battles get a solid background in 3D, so the "
+ "scene behind them is not seen through them at another depth. Off: see-through, as without 3D.",
+ "Los cuadros con los PV de los personajes y los PF en los combates tienen un fondo opaco en 3D, para que la escena "
+ "de detrás no se vea a través de ellos a otra profundidad. Desactivado: translúcidos, como sin 3D."},
 {"Swap eyes",
  "Intercambiar ojos"},
 {"Left and right pictures exchanged: for a display that shows the scene inside out (far things in "

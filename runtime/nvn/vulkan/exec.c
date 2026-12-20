@@ -29,6 +29,7 @@
 #include "../../settings.h"
 #include "../../ui/menu.h"
 #include "vk_fg.h"
+#include "vk_flicker.h"
 #include "vk_fsr.h"
 #include "vk_sl.h"
 // getenv once per call site (as hle.h's ENV): getenv scans the environment under a lock, and some of these are
@@ -2107,27 +2108,30 @@ static void stereo_pass_begin(void) {
 // shaders: found by scanning the first uses (and again now and then, for a material's own matrix that only sometimes is
 // the camera's), then only those places are looked at - and checked, at every draw.
 #define SCOPY_TAB 1024
-static struct { uint64_t addr, size, seq; float aspect; uint8_t eye, mirror, patched; VkSpan span; } scopy[SCOPY_TAB];
+static struct { uint64_t addr, size, seq; uint32_t sig; float aspect; uint8_t eye, mirror, patched; VkSpan span; } scopy[SCOPY_TAB];
 static uint64_t stat_stereo_patched, stat_stereo_inverse, stat_stereo_scans;
-static bool stereo_cbuf(int sg, int k, uint64_t addr, uint64_t size, VkSpan *out) {
+static FlickerDraw flk;  // (diagnostics: the draw being translated, for vk_flicker.c)
+static bool stereo_cbuf(int sg, int k, const ShaderInfo *si, uint64_t addr, uint64_t size, VkSpan *out) {
     if (!stereo_learned || k < 0 || k >= 18) return false;
     StereoLearn *l = &stereo_learned[sg][k];
     const uint8_t *src = (const uint8_t *)(uintptr_t)addr;
     l->uses++;
     if (l->scans < 4 || (l->uses & 255) == 0) {
         StereoHit hits[STEREO_MAX_HITS];
-        int nh = stereo_scan((const float *)src, size > 4096 ? 4096 : (uint32_t)size, stereo_aspect, hits, STEREO_MAX_HITS);
+        int nh = stereo_scan((const float *)src, size > 4096 ? 4096 : (uint32_t)size, stereo_aspect,
+                             si->cbuf_read[k + 3], hits, STEREO_MAX_HITS);
         stereo_learn(l, hits, nh);
         stat_stereo_scans++;
     }
     if (!l->n) return false;
     int eye = stereo_eye();
-    // (shared by the draws of one submission binding the same range, as guest_copy's)
+    // (shared by the draws of one submission binding the same range, as guest_copy's - and looking at the same places
+    // in it: a program's two stages bind one range and each reads its own part)
     uint64_t seq = vk_pending_seq() + (gcopy_gen << 40);
-    uint64_t h = (addr * 0x9E3779B97F4A7C15ull) ^ (size * 0xC2B2AE3D27D4EB4Full) ^ (uint64_t)eye;
+    uint64_t h = (addr * 0x9E3779B97F4A7C15ull) ^ (size * 0xC2B2AE3D27D4EB4Full) ^ (uint64_t)eye ^ ((uint64_t)l->sig << 8);
     uint32_t slot = (uint32_t)(h ^ (h >> 32)) & (SCOPY_TAB - 1);
     if (scopy[slot].seq == seq && scopy[slot].addr == addr && scopy[slot].size == size && scopy[slot].eye == eye &&
-        scopy[slot].aspect == stereo_aspect && scopy[slot].mirror == stereo_mirror) {
+        scopy[slot].aspect == stereo_aspect && scopy[slot].mirror == stereo_mirror && scopy[slot].sig == l->sig) {
         if (!scopy[slot].patched) return false;
         *out = scopy[slot].span;
         return true;
@@ -2176,6 +2180,7 @@ static bool stereo_cbuf(int sg, int k, uint64_t addr, uint64_t size, VkSpan *out
                 g[lay ? 11 : 14], g[15]);
         }
     }
+    scopy[slot].sig = l->sig;
     scopy[slot].addr = addr, scopy[slot].size = size, scopy[slot].seq = seq, scopy[slot].aspect = stereo_aspect;
     scopy[slot].eye = (uint8_t)eye, scopy[slot].mirror = stereo_mirror, scopy[slot].patched = any, scopy[slot].span = sp;
     if (!any) return false;
@@ -4405,7 +4410,14 @@ static VkDescriptorBufferInfo cbuf_info(int stage, ShaderInfo *si, int k, uint32
     if (scan_once < 0) scan_once = getenv("LARECOMP_VK_NO_SCAN_ONCE") == NULL;
     if (stereo_pass && stage < 2) {  // (SMRPG) stereoscopic 3D: the eye's camera in a copy of its own
         VkSpan sp;
-        if (stereo_cbuf(stage, idx, r.addr, size, &sp)) {
+        int known = g_flicker && stereo_learned && idx < 18 ? stereo_learned[stage][idx].n : 0;
+        bool eye_copy = stereo_cbuf(stage, idx, si, r.addr, size, &sp);
+        if (g_flicker && stereo_learned && idx < 18) {
+            if (eye_copy) flk.patched++, flk.flags |= FLK_PATCHED;
+            else if (stereo_learned[stage][idx].n) flk.flags |= FLK_REFUSED;
+            if (stereo_learned[stage][idx].n != known) flk.flags |= FLK_LEARNED;
+        }
+        if (eye_copy) {
             if (gc_lazy && si->uses_gmem) gc_scan_pointers((const uint32_t *)(uintptr_t)r.addr, size);
             return ubo_span(sp, size);
         }
@@ -6553,6 +6565,18 @@ static bool draw_waits_for_build(void) {
     g_wait_mode = m == 1 || (t && t->width <= 512 && t->height <= 512) ? 1 : m == 2 ? 2 : 0;
     return g_wait_mode != 0;
 }
+// (stereoscopic 3D) How many times a draw is drawn: 3 for the backgrounds of the battle's HP and FP boxes, 1 for all else.
+// The boxes are at the screen's depth and let about a quarter of the scene through: what stands behind them on the
+// picture - often the nearest there is, at the bottom of it, in front of the screen - was seen inside them at another
+// depth than theirs. Each time over lets a quarter of the rest through: the boxes are solid, with their colour, their
+// rounded corners and their fades (an option: "Solid battle boxes"). Known by their sprites (one for each character, one for the FP), in nine pieces.
+static int stereo_solid_draws(const Prog *pr, uint32_t count) {
+    if (!g_settings.stereo_solid || !stereo_on() || !stereo_pass || stereo_mirror || pr->fi->ntex != 1 || !count || count % 54) return 1;
+    const uint8_t *b = st.blend[0];
+    if (!(st.color_state[0] & 1) || blend_factor(b[1]) != VK_BLEND_FACTOR_ONE || blend_factor(b[2]) != VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA) return 1;
+    const NvnTexture *t = shader_texture_object(1, &pr->fi->tex[0]);
+    return t && t->format == 0x8b && t->height == 122 && (t->width == 430 || t->width == 226) ? 3 : 1;
+}
 static void build_wait(_Atomic int *state) {
     if (g_wait_mode == 2) {
         static uint64_t frame, waited_ns;
@@ -6570,7 +6594,18 @@ static void build_wait(_Atomic int *state) {
 }
 static void draw(CmdRec *r, bool indexed) {
     PROF_T0();
+    uint64_t skipped = stat_skipped;
+    if (g_flicker) memset(&flk, 0, sizeof flk);
     draw_(r, indexed);
+    if (g_flicker) {  // (diagnostics: vk_flicker.c)
+        NvnTexture *t = st.rt.ncolor && st.rt.color[0] ? st.rt.color[0] : st.rt.depth;
+        if (stat_skipped != skipped) flk.flags |= FLK_SKIPPED;
+        if (stereo_pass) flk.flags |= stereo_mirror ? FLK_MIRROR : FLK_SCREEN;
+        if (st.program) flk.vs = (uint32_t)st.program->stages[0].code_addr, flk.fs = (uint32_t)st.program->stages[1].code_addr;
+        flk.fs_hash = g_cur_fs_hash, flk.count = (uint32_t)r->x[2], flk.inst = (uint32_t)r->op, flk.eye = (uint8_t)stereo_eye();
+        if (t) flk.rtw = (uint16_t)t->width, flk.rth = (uint16_t)t->height;
+        vk_flicker_draw(&flk);
+    }
     PROF_ADD(prof_draw);
 }
 static uint64_t prof_tp_;
@@ -6927,6 +6962,8 @@ static void draw_(CmdRec *r, bool indexed) {
         }
     }
 #undef FTEX
+    if (g_flicker)
+        for (int i = 0; i < pr->fi->ntex && i < 64; i++) flk.tex = (flk.tex ^ (uint64_t)(uintptr_t)fii[i].imageView) * 0x9E3779B97F4A7C15ull;
     if (prof) prof_tex += SDL_GetTicksNS() - prof_tx_;
     if (fabsf(pass_sx - pass_sy) > 0.01f * pass_sy && st.rt.ncolor && renderer_texture_presented(st.rt.color[0])) {
         // Draws into the swapchain image (see renderer.m): composites fill the window, UI goes in a centred 16:9 box.
@@ -7128,8 +7165,10 @@ static void draw_(CmdRec *r, bool indexed) {
             VkDescriptorSet rset = stage_set(pr, pr->set_layout[1], 1, 1, pr->fi, rs0, rtint, 0, 0, 0, fii, rdyn, &nrdyn);
             rec_CmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pr->layout, 1, 1, &rset, nrdyn, nrdyn ? rdyn : NULL);
         }
-        if (!use_index) rec_CmdDraw(cb, count, run_n[ri], first, base_inst + run_at[ri]);
-        else rec_CmdDrawIndexed(cb, icount, run_n[ri], 0, base_vertex, base_inst + run_at[ri]);
+        for (int k = stereo_solid_draws(pr, count); k > 0; k--) {
+            if (!use_index) rec_CmdDraw(cb, count, run_n[ri], first, base_inst + run_at[ri]);
+            else rec_CmdDrawIndexed(cb, icount, run_n[ri], 0, base_vertex, base_inst + run_at[ri]);
+        }
     }
     stat_draws++;
     cum_draws++;

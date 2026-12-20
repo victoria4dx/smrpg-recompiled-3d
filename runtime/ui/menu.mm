@@ -1295,6 +1295,9 @@ static void tab_display_smrpg(void) {
                 opt_int("Convergence", &g_settings.stereo_conv, 0, 100, 5, 50, "%d", with_impact(IM_NONE,
                         "The distance from the camera that lands at the screen's depth: what is nearer comes out of the "
                         "screen, what is farther goes in. Higher moves the screen's depth further away."));
+            opt_toggle("Solid battle boxes", &g_settings.stereo_solid, true, with_impact(IM_NONE,
+                       "The boxes with the characters' HP and the FP in battles get a solid background in 3D, so the "
+                       "scene behind them is not seen through them at another depth. Off: see-through, as without 3D."));
             opt_toggle("Swap eyes", &g_settings.stereo_swap, false, with_impact(IM_NONE,
                        "Left and right pictures exchanged: for a display that shows the scene inside out (far things in "
                        "front)."));

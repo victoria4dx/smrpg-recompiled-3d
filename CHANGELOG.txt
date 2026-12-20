@@ -13,8 +13,9 @@ Earlier versions were called v0 to v45: vN is 0.N.0 (alpha up to 20, beta from 2
 
 0.70.0-beta (2026-12-19) - Stereoscopic 3D: side by side, over-under and LeiaSR displays
   1. Video > Display > "3D" (also in the start screen's Settings: the same tab): Off, Side by side, Over-under or LeiaSR
-     display, with "3D depth", "Auto-convergence", "Convergence" (auto off) and "Swap eyes" under it. larecomp.ini:
-     stereo_mode, stereo_depth, stereo_conv, stereo_auto, stereo_swap. "Reset" and "Modest PC" turn it off.
+     display, with "3D depth", "Auto-convergence", "Convergence" (auto off), "Solid battle boxes" and "Swap eyes" under
+     it. larecomp.ini: stereo_mode, stereo_depth, stereo_conv, stereo_auto, stereo_solid, stereo_swap. "Reset" and
+     "Modest PC" turn it off.
   2. How: the game is drawn from two cameras. With 3D on, the Vulkan backend runs each of the game's command lists
      twice, once per eye (vulkan/exec.c backend_execute); every texture the right eye's run writes gets an image of its
      own for that eye (vulkan/textures.c vk_stereo_fork), and what a list writes to the game's memory is put back
@@ -78,7 +79,7 @@ Earlier versions were called v0 to v45: vN is 0.N.0 (alpha up to 20, beta from 2
      (AMD, DLSS, Lossless Scaling), which are off while 3D is on. Copy aliases are real copies in 3D.
   8. Tests: LARECOMP_STEREO, LARECOMP_STEREO_DEPTH, LARECOMP_STEREO_CONV, LARECOMP_STEREO_LOG, LARECOMP_STEREO_NO_INV,
      LARECOMP_LEIA_DIR, LARECOMP_LEIA_TEST (docs/debug-hooks.md); LARECOMP_SET takes stereo, stereo_depth, stereo_conv,
-     stereo_auto, stereo_swap and show_fps; LARECOMP_SHOT_AT also saves the right eye's image.
+     stereo_auto, stereo_solid, stereo_swap and show_fps; LARECOMP_SHOT_AT also saves the right eye's image.
   9. The Windows link line names pthread (MSYS2 CLANG64 does not add it by itself; UCRT64 did).
   10. 3D is Vulkan only (Windows; Linux builds it, with the LeiaSR part as "not available").
   11. Controls > "Jump with the talk button" (off by default; larecomp.ini: jump_with_talk): on the field, A, which
@@ -87,6 +88,15 @@ Earlier versions were called v0 to v45: vN is 0.N.0 (alpha up to 20, beta from 2
       runtime/hle/field_jump.c), so menus, messages and battles see the same buttons as before. A does not jump with
       someone in reach, with an "A" prompt on the screen or on a pipe Mario can enter. LARECOMP_LOG_JUMP=1 logs which.
   12. The game code changes (item 11): the first start after updating builds it again.
+  13. 3D, objects black for a frame in one eye now and then (a palm tree's leaves at Tadpole Pond): a camera matrix is
+      looked for only where the shader reads all of it (maxwell/translate.c cbuf_read, stereo.c stereo_scan). The rest
+      of a buffer is whatever the memory held: three columns of an old camera followed by the object's ambient light
+      passed for one, and the eye's shear made that light negative. A patched copy is now shared only by draws that look
+      at the same places in the buffer.
+  14. "Solid battle boxes" (on by default, 3D only): the HP and FP boxes let a quarter of the scene through, which was
+      seen inside them at another depth than theirs; their backgrounds are drawn three times (exec.c
+      stereo_solid_draws).
+  15. The flicker recorder: LARECOMP_FLICKER, play-flicker.cmd, F8 (vulkan/vk_flicker.c, docs/debug-hooks.md).
   Tested (the talk button; 1.0.1, Tadpole Pond): in the open A and B both jump; next to Toadofsky A talks, answers and
      closes his messages without a jump, also held down while the last one closes; off, A does nothing in the open.
      Not tested: 1.0.0 (its address is taken to be 1.0.1's; generating its code checks the instruction there), pipes,
